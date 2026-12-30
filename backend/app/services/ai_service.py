@@ -69,13 +69,28 @@ def _attach_links_to_action_items(items: list) -> list:
         fixed.append(item)
     return fixed
 
+def _to_int(value) -> int:
+    """Accetta 50, "50", "50/60" e anche "fifty" o "forty-five"."""
+    if isinstance(value, (int, float)):
+        return round(value)
+    text = str(value).strip().lower()
+    digits = re.match(r"\d+", text)
+    if digits:
+        return int(digits.group(0))
+    units = ("zero one two three four five six seven eight nine ten eleven twelve thirteen "
+             "fourteen fifteen sixteen seventeen eighteen nineteen").split()
+    tens = "twenty thirty forty fifty sixty seventy eighty ninety".split()
+    words = {w: i for i, w in enumerate(units)}
+    words.update({w: (i + 2) * 10 for i, w in enumerate(tens)})
+    return sum(words[w] for w in re.split(r"[\s-]+", text))
+
 def _postprocess_path(path: dict) -> dict:
     # Il totale si calcola qui, non lo decide il modello
     breakdown = path.get("readiness_breakdown")
     if breakdown:
         limits = {"skills": 60, "experience": 25, "transferable": 15}
         path["readiness_score"] = sum(
-            min(max(int(breakdown.get(k, 0)), 0), v) for k, v in limits.items()
+            min(max(_to_int(breakdown.get(k, 0)), 0), v) for k, v in limits.items()
         )
 
     ap = path.get("action_plan", {}) or {}
@@ -208,10 +223,10 @@ Return ONLY valid JSON with this exact structure:
 
         sb = data.get("score_breakdown", {})
 
-        technical = min(max(sb.get("technical_skills", 0), 0), 50)
-        nice = min(max(sb.get("nice_to_have", 0), 0), 20)
-        experience = min(max(sb.get("experience", 0), 0), 15)
-        soft = min(max(sb.get("soft_skills", 0), 0), 15)
+        technical = min(max(_to_int(sb.get("technical_skills", 0)), 0), 50)
+        nice = min(max(_to_int(sb.get("nice_to_have", 0)), 0), 20)
+        experience = min(max(_to_int(sb.get("experience", 0)), 0), 15)
+        soft = min(max(_to_int(sb.get("soft_skills", 0)), 0), 15)
 
         data["score_breakdown"] = {
             "technical_skills": technical,
@@ -368,6 +383,7 @@ SCORING RUBRIC for every path (integers only):
 - transferable: 0-15, relevant transferable strengths
 
 CRITICAL:
+0. All scores MUST be JSON numbers written with digits (e.g. 50), never words or strings.
 1. Return ONLY valid JSON, no markdown wrappers, no text outside the JSON object.
 2. Every text value must follow the mandatory language rule above.
 
