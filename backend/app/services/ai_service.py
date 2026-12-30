@@ -11,8 +11,8 @@ client = OpenAI(
 
 # Modello principale (qualità migliore) con fallback automatico se finiscono
 # i token / rate limit / la richiesta fallisce per motivi di quota.
-COACH_MODELS = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
-ANALYZE_MODELS = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
+COACH_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
+ANALYZE_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
 
 # --- Costruzione link affidabili (mai generati dall'IA) -------------------
 
@@ -120,6 +120,7 @@ def _call_model(prompt: str, models: list, max_tokens: int = 4096) -> dict:
                     messages=[{"role": "user", "content": prompt}],
                     temperature=0.3,
                     max_tokens=max_tokens,
+                    reasoning_effort="low",
                     response_format={"type": "json_object"},
                 )
             except Exception as e:
@@ -194,7 +195,7 @@ Return ONLY valid JSON with this exact structure:
 """
 
     try:
-        data = _call_model(prompt, ANALYZE_MODELS, max_tokens=2048)
+        data = _call_model(prompt, ANALYZE_MODELS, max_tokens=3500)
 
         sb = data.get("score_breakdown", {})
 
@@ -368,7 +369,7 @@ Use this exact JSON structure:
 }}
 """
     try:
-        data = _call_model(prompt, COACH_MODELS, max_tokens=8000)
+        data = _call_model(prompt, COACH_MODELS, max_tokens=5000)
         data["paths"] = [_postprocess_path(p) for p in data.get("paths", []) if isinstance(p, dict)]
         return data
     except Exception as e:
