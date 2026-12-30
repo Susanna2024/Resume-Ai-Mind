@@ -224,6 +224,8 @@ Return ONLY valid JSON with this exact structure:
 
         # Contesto da riutilizzare nel Career Coach
         data["coach_context"] = {
+            # Il coach deve vedere il CV, non solo il confronto con l'offerta
+            "cv_text": cv_text[:4000],
             "match_score": data["match_score"],
             "score_breakdown": data["score_breakdown"],
             "matching_skills": data.get("matching_skills", [])[:15],
@@ -308,6 +310,13 @@ Return ONLY valid JSON with this exact structure:
 def career_coach_multi_path(coach_context: dict, target_role: str = "", language: str = "en") -> dict:
     lang_rule = _language_instruction(language)
 
+    analysis = dict(coach_context)
+    cv_text = analysis.pop("cv_text", "")
+
+    # Senza un ruolo scelto, il confronto è fatto con un'offerta fittizia: si ignora
+    if not target_role.strip():
+        analysis = {}
+
     if target_role.strip():
         path_instruction = f"""
 The candidate has explicitly requested an in-depth analysis for this SPECIFIC target role: "{target_role}".
@@ -324,20 +333,20 @@ Do not ignore "{target_role}" or replace it with a generic multi-path breakdown.
         path_instruction = """
 No specific target role was given. Identify the 3 most realistic career paths for this exact candidate,
 based on their real skills and experience (they may combine technical and non-technical strengths —
-do not force generic paths if they don't fit this candidate analysis).
+do not force generic paths if they don't fit this CV).
 """
 
     prompt = f"""
 {lang_rule}
 You are an expert Career Coach and Senior Technical Recruiter. Analyze the candidate data deeply and evaluate it honestly
-against the evidence provided in the candidate analysis (do not inflate seniority).
+against the evidence in the CV (do not inflate seniority).
 
 {path_instruction}
 
 For EACH path, provide:
 - "role_name": a specific, concrete job title (never a generic placeholder like "Career Path").
-- A "readiness_breakdown" following the SCORING RUBRIC below, based strictly on evidence in the candidate analysis, and a readiness_category translated naturally.
-- "fit_explanation": 2-3 sentences on why this path fits, referencing specific things from the candidate analysis.
+- A "readiness_breakdown" following the SCORING RUBRIC below, based strictly on evidence in the CV, and a readiness_category translated naturally.
+- "fit_explanation": 2-3 sentences on why this path fits, referencing specific things from the CV.
 - A 30-60-90 day action plan where each action is CONCRETE and TARGETED to this candidate's actual gaps
   (not generic advice like "improve your skills" — name the specific skill, tool, or certification).
 - Specific learning resources.
@@ -352,16 +361,22 @@ For every resource and every action-plan item, DO NOT invent a URL. Instead give
 - "resource_query": a short, specific search phrase (2-6 words) that would surface a relevant real course
 
 SCORING RUBRIC for every path (integers only):
-- skills: 0-60, share of the role's core skills that are evidenced in the candidate analysis
-- experience: 0-25 (0 none, 10 projects only, 18 some professional, 25 solid professional in this role)
+- skills: 0-60, share of the role's core skills that are evidenced in the CV
+- experience: 0-25, compared with what is normally expected at THIS role's seniority (0 none, 10 projects or training only,
+  18 some relevant professional experience, 25 meets the expectation). For junior roles, one year or more of
+  relevant professional experience meets the expectation.
 - transferable: 0-15, relevant transferable strengths
 
 CRITICAL:
 1. Return ONLY valid JSON, no markdown wrappers, no text outside the JSON object.
 2. Every text value must follow the mandatory language rule above.
 
-Candidate analysis:
-{json.dumps(coach_context, indent=2)}
+CV (main source of evidence):
+{cv_text}
+
+Comparison with ONE specific job offer (extra context only; a skill absent from this comparison
+is not necessarily absent from the CV):
+{json.dumps(analysis, indent=2, ensure_ascii=False)}
 
 Use this exact JSON structure:
 {{
@@ -383,7 +398,7 @@ Use this exact JSON structure:
 }}
 """
     try:
-        data = _call_model(prompt, COACH_MODELS, max_tokens=5000)
+        data = _call_model(prompt, COACH_MODELS, max_tokens=4500)
         data["paths"] = [_postprocess_path(p) for p in data.get("paths", []) if isinstance(p, dict)]
         return data
     except Exception as e:
