@@ -70,6 +70,14 @@ def _attach_links_to_action_items(items: list) -> list:
     return fixed
 
 def _postprocess_path(path: dict) -> dict:
+    # Il totale si calcola qui, non lo decide il modello
+    breakdown = path.get("readiness_breakdown")
+    if breakdown:
+        limits = {"skills": 60, "experience": 25, "transferable": 15}
+        path["readiness_score"] = sum(
+            min(max(int(breakdown.get(k, 0)), 0), v) for k, v in limits.items()
+        )
+
     ap = path.get("action_plan", {}) or {}
     ap["thirty_days"] = _attach_links_to_action_items(ap.get("thirty_days", []))
     ap["sixty_days"] = _attach_links_to_action_items(ap.get("sixty_days", []))
@@ -118,7 +126,8 @@ def _call_model(prompt: str, models: list, max_tokens: int = 4096) -> dict:
                 response = client.chat.completions.create(
                     model=model,
                     messages=[{"role": "user", "content": prompt}],
-                    temperature=0.3,
+                    temperature=0,
+                    seed=42,
                     max_tokens=max_tokens,
                     reasoning_effort="low",
                     response_format={"type": "json_object"},
@@ -327,7 +336,7 @@ against the evidence provided in the candidate analysis (do not inflate seniorit
 
 For EACH path, provide:
 - "role_name": a specific, concrete job title (never a generic placeholder like "Career Path").
-- A readiness score (0-100) based strictly on evidence in the candidate analysis, and a readiness_category translated naturally.
+- A "readiness_breakdown" following the SCORING RUBRIC below, based strictly on evidence in the candidate analysis, and a readiness_category translated naturally.
 - "fit_explanation": 2-3 sentences on why this path fits, referencing specific things from the candidate analysis.
 - A 30-60-90 day action plan where each action is CONCRETE and TARGETED to this candidate's actual gaps
   (not generic advice like "improve your skills" — name the specific skill, tool, or certification).
@@ -342,6 +351,11 @@ For every resource and every action-plan item, DO NOT invent a URL. Instead give
 - "resource_provider": one of ["coursera", "udemy", "linkedin_learning", "freecodecamp", "youtube", "mdn"]
 - "resource_query": a short, specific search phrase (2-6 words) that would surface a relevant real course
 
+SCORING RUBRIC for every path (integers only):
+- skills: 0-60, share of the role's core skills that are evidenced in the candidate analysis
+- experience: 0-25 (0 none, 10 projects only, 18 some professional, 25 solid professional in this role)
+- transferable: 0-15, relevant transferable strengths
+
 CRITICAL:
 1. Return ONLY valid JSON, no markdown wrappers, no text outside the JSON object.
 2. Every text value must follow the mandatory language rule above.
@@ -355,7 +369,7 @@ Use this exact JSON structure:
   "paths": [
     {{
       "role_name": "",
-      "readiness_score": 0,
+      "readiness_breakdown": {{ "skills": 0, "experience": 0, "transferable": 0 }},
       "readiness_category": "",
       "fit_explanation": "",
       "action_plan": {{
